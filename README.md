@@ -1,0 +1,117 @@
+# plugrag
+
+**Plug-and-play RAG where every technique is a swappable plugin, with built-in evaluation that tells you which techniques actually help on *your* data.**
+
+Most RAG tools give you one fixed pipeline. Papers and tutorials give you dozens of techniques (semantic chunking, HyDE, hybrid search, reranking, self-verification, ...) but no easy way to combine them or to see whether they help. plugrag treats each technique as one implementation of one pipeline stage, so you can:
+
+1. Connect your data: documents, CSV files and SQL databases.
+2. Describe a pipeline as a small config dict.
+3. Run the same questions through several configs and compare the metrics.
+
+```
+sources ─► chunker ─► index
+question ─► query transforms ─► retriever ─► reranker ─► verifier (filter) ─► generator ─► verifier (check)
+```
+
+It runs fully offline out of the box (a hashing embedder plus an extractive stand-in "LLM", no keys, no downloads), so everything is testable. Swap in real models for real quality.
+
+## Quick start
+
+```bash
+pip install -e ".[dev]"          # core needs only numpy
+pip install -e ".[pdf,st,sql]"   # PDFs, sentence-transformers, non-SQLite databases
+```
+
+```python
+from plugrag import Pipeline, OpenAICompatibleLLM, SentenceTransformerEmbedder
+
+rag = Pipeline.from_config(
+    {
+        "chunker": {"name": "contextual_headers", "inner": {"stage": "chunker", "name": "semantic"}},
+        "query": ["identity", "hyde"],
+        "retriever": {"name": "fusion", "alpha": 0.5},
+        "reranker": "llm",
+        "verifier": "reliable",
+        "candidates": 20,
+        "k": 4,
+    },
+    embedder=SentenceTransformerEmbedder(),
+    llm=OpenAICompatibleLLM("llama3.1", base_url="http://localhost:11434/v1"),  # Ollama, OpenAI, vLLM, ...
+)
+rag.add({"name": "files", "path": "docs/"})
+rag.add({"name": "csv", "path": "routes.csv", "chunker": "record"})   # one chunk per row
+rag.add({"name": "sql", "url": "fleet.db", "max_rows": 50, "chunker": "record"})
+rag.build()
+
+answer = rag.ask("What is the refund window for cancelled trips?")
+print(answer.text, answer.supported)   # supported: did the verifier find it grounded?
+print(answer.trace)                    # queries used, ids retrieved / reranked / kept, timing
+```
+
+## Compare techniques on your data
+
+```python
+from plugrag import compare, format_table, load_cases
+
+cases = load_cases("eval.jsonl")   # {"question": ..., "relevant": ["text a relevant chunk contains"], "answer": [...]}
+results = compare(
+    {
+        "baseline": {},
+        "hybrid": {"retriever": "fusion"},
+        "hybrid+rerank": {"retriever": "fusion", "reranker": "llm"},
+        "semantic+hybrid": {"chunker": "semantic", "retriever": "fusion"},
+    },
+    cases,
+    setup=lambda p: p.add({"name": "files", "path": "docs/"}).build(),
+)
+print(format_table(results))   # hit_rate, mrr, precision (+ answer_match, supported with generate=True)
+```
+
+Retrieval metrics need no LLM, so comparing chunkers, retrievers and rerankers is cheap and deterministic.
+
+## Plugins
+
+| Stage | Plugins | Technique |
+|---|---|---|
+| source | `files` (txt/md/pdf), `csv`, `sql` (SQLite or any SQLAlchemy URL; schema docs plus optional rows, read-only) | Structured data as records |
+| chunker | `fixed`, `semantic`, `contextual_headers` (wraps another), `record` | Semantic chunking, contextual chunk headers |
+| query | `identity`, `hyde` | Hypothetical Document Embedding |
+| retriever | `dense`, `bm25`, `fusion` (`weighted` or `rrf`) | Fusion retrieval |
+| reranker | `none`, `llm`, `cross_encoder` | Reranking |
+| generator | `llm` | Answer with citations |
+| verifier | `none`, `reliable` | Reliable RAG: grade hits, check grounding |
+
+Write your own in a few lines:
+
+```python
+from plugrag import register
+
+@register("reranker", "newest_first")
+class NewestFirst:
+    def rerank(self, query, hits, k):
+        return sorted(hits, key=lambda h: h.chunk.metadata.get("date", ""), reverse=True)[:k]
+```
+
+A constructor parameter named `embedder` or `llm` is filled in with the pipeline's shared models automatically.
+
+## Roadmap
+
+Following the technique catalogue in [RAG_Techniques](https://github.com/NirDiamant/RAG_Techniques) and Nir Diamant's book *RAG Made Simple*:
+
+- [ ] Query transformations: rewrite, step-back, sub-query decomposition
+- [ ] Proposition chunking, document augmentation (questions per chunk)
+- [ ] Context enrichment window, relevant segment extraction, contextual compression
+- [ ] Hierarchical indices, RAPTOR
+- [ ] Text-to-SQL for aggregate questions over the `sql` source
+- [ ] Corrective RAG, Self-RAG, adaptive retrieval
+- [ ] Graph RAG
+- [ ] Persistent vector stores (Chroma, Qdrant, pgvector) behind the retriever interface
+- [ ] CLI: `plugrag compare configs/*.toml --eval eval.jsonl`
+
+## Credits
+
+The technique catalogue and its explanations come from Nir Diamant's [RAG_Techniques](https://github.com/NirDiamant/RAG_Techniques) and his book *RAG Made Simple*. plugrag is an independent implementation written from the techniques' descriptions and original papers; it contains no code from that repository, which has its own non-commercial license.
+
+## License
+
+Apache-2.0
