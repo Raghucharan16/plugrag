@@ -64,7 +64,7 @@ results = compare(
     cases,
     setup=lambda p: p.add({"name": "files", "path": "docs/"}).build(),
 )
-print(format_table(results))   # hit_rate, mrr, precision (+ answer_match, supported with generate=True)
+print(format_table(results))   # hit_rate, recall, mrr, precision (+ answer_match, supported with generate=True)
 ```
 
 Retrieval metrics need no LLM, so comparing chunkers, retrievers and rerankers is cheap and deterministic.
@@ -75,11 +75,13 @@ Retrieval metrics need no LLM, so comparing chunkers, retrievers and rerankers i
 |---|---|---|
 | source | `files` (txt/md/pdf), `csv`, `sql` (SQLite or any SQLAlchemy URL; schema docs plus optional rows, read-only) | Structured data as records |
 | chunker | `fixed`, `semantic`, `contextual_headers` (wraps another), `record` | Semantic chunking, contextual chunk headers |
-| query | `identity`, `hyde` | Hypothetical Document Embedding |
+| query | `identity`, `rewrite`, `step_back`, `decompose`, `hyde` | Query transformations, Hypothetical Document Embedding |
 | retriever | `dense`, `bm25`, `fusion` (`weighted` or `rrf`) | Fusion retrieval |
 | reranker | `none`, `llm`, `cross_encoder` | Reranking |
 | generator | `llm` | Answer with citations |
 | verifier | `none`, `reliable` | Reliable RAG: grade hits, check grounding |
+
+When a query transform produces several queries, `"merge"` decides how their results combine: `max` (default, best score wins), `rrf` (rewards agreement between queries) or `interleave` (every query gets a share, for when one sub-query crowds out the rest).
 
 Write your own in a few lines:
 
@@ -98,7 +100,7 @@ A constructor parameter named `embedder` or `llm` is filled in with the pipeline
 
 Following the technique catalogue in [RAG_Techniques](https://github.com/NirDiamant/RAG_Techniques) and Nir Diamant's book *RAG Made Simple*:
 
-- [ ] Query transformations: rewrite, step-back, sub-query decomposition
+- [x] Query transformations: rewrite, step-back, sub-query decomposition
 - [ ] Proposition chunking, document augmentation (questions per chunk)
 - [ ] Context enrichment window, relevant segment extraction, contextual compression
 - [ ] Hierarchical indices, RAPTOR

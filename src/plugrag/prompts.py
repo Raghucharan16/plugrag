@@ -26,6 +26,35 @@ def hyde(question: str, chars: int) -> str:
     )
 
 
+def rewrite(question: str) -> str:
+    return (
+        "Rewrite the question as one search query that is more specific and spells out details the "
+        "question leaves implicit. Keep its meaning. Output only the rewritten query.\n\n"
+        f"Question: {_one_line(question)}\n"
+    )
+
+
+def step_back(question: str) -> str:
+    return (
+        "Write one broader, more general question whose answer gives the background needed for the "
+        "question below. Output only the broader question.\n\n"
+        f"Question: {_one_line(question)}\n"
+    )
+
+
+def decompose(question: str, max_queries: int) -> str:
+    return (
+        f"Split the question into 2 to {max_queries} simpler questions that can each be searched on "
+        "their own and together cover it. If it is already simple, repeat it unchanged. "
+        "Output one question per line and nothing else.\n\n"
+        f"Question: {_one_line(question)}\n"
+    )
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
 def relevance(question: str, passage: str) -> str:
     return (
         "Is the context relevant to the question? Reply with exactly 'yes' or 'no'.\n\n"
