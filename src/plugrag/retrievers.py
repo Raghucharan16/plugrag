@@ -8,7 +8,7 @@ from typing import Protocol
 
 import numpy as np
 
-from .core import Chunk, Embedder, Hit
+from .core import Chunk, Embedder, Hit, Retriever
 from .models import tokenize
 from .registry import register
 
@@ -21,6 +21,37 @@ def _merge_best(per_query: list[list[Hit]], k: int) -> list[Hit]:
             if h.chunk.id not in best or h.score > best[h.chunk.id].score:
                 best[h.chunk.id] = h
     return sorted(best.values(), key=lambda h: -h.score)[:k]
+
+
+MERGES = ("max", "rrf", "interleave")
+
+
+def search_merged(retriever: Retriever, queries: list[str], k: int, merge: str = "max", rrf_k: int = 60) -> list[Hit]:
+    """Search with several query texts and combine the result lists.
+
+    ``max``: each chunk keeps its best score. Simple, but scores from different
+    queries are not always comparable, and one query can fill the whole result.
+    ``rrf``: sum ``1 / (rrf_k + rank)``; favours chunks that many queries agree on.
+    ``interleave``: every query's 1st hit, then every 2nd hit, and so on;
+    no query can crowd out the others, however large its scores are.
+    """
+    if merge not in MERGES:
+        raise ValueError(f"merge must be one of {MERGES}")
+    if merge == "max" or len(queries) < 2:
+        return retriever.search(queries, k)
+    chunks: dict[str, Chunk] = {}
+    scores: dict[str, float] = {}
+    depth = max(k, rrf_k) if merge == "rrf" else k  # agreement can sit below the top k
+    for q in queries:
+        for rank, h in enumerate(retriever.search([q], depth), 1):
+            cid = h.chunk.id
+            chunks[cid] = h.chunk
+            if merge == "rrf":
+                scores[cid] = scores.get(cid, 0.0) + 1 / (rrf_k + rank)
+            else:
+                scores[cid] = max(scores.get(cid, 0.0), 1 / rank)
+    # sorted() is stable: ties stay in query order
+    return [Hit(chunks[c], s) for c, s in sorted(scores.items(), key=lambda p: -p[1])[:k]]
 
 
 class ScoringRetriever(Protocol):

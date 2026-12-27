@@ -10,10 +10,12 @@ from typing import Any
 from .core import LLM, Answer, Chunk, Document, Embedder, Hit
 from .models import ExtractiveLLM, HashingEmbedder
 from .registry import build
+from .retrievers import MERGES, search_merged
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "chunker": "fixed",
     "query": ["identity"],
+    "merge": "max",  # how to combine results when there are several queries: max, rrf, interleave
     "retriever": "dense",
     "reranker": "none",
     "generator": "llm",
@@ -45,6 +47,8 @@ class Pipeline:
         cfg = {**DEFAULT_CONFIG, **copy.deepcopy(config or {})}
         if isinstance(cfg["query"], (str, dict)):
             cfg["query"] = [cfg["query"]]
+        if cfg["merge"] not in MERGES:
+            raise ValueError(f"merge must be one of {MERGES}, got {cfg['merge']!r}")
         p = cls(config=cfg, embedder=embedder or HashingEmbedder(), llm=llm or ExtractiveLLM())
         deps = {"embedder": p.embedder, "llm": p.llm}
         for stage in ("chunker", "retriever", "reranker", "generator", "verifier"):
@@ -86,7 +90,7 @@ class Pipeline:
                 if q not in queries:
                     queries.append(q)
         trace["queries"] = queries
-        hits = self.stages["retriever"].search(queries, self.config["candidates"])
+        hits = search_merged(self.stages["retriever"], queries, self.config["candidates"], self.config["merge"])
         trace["retrieved"] = [h.chunk.id for h in hits]
         hits = self.stages["reranker"].rerank(question, hits, self.config["k"])
         trace["reranked"] = [h.chunk.id for h in hits]

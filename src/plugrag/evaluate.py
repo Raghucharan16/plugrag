@@ -4,6 +4,10 @@ An eval case is a question plus what a correct result looks like:
 ``relevant`` (substrings that a relevant chunk contains, or chunk/doc ids) and,
 optionally, ``answer`` (substrings the answer must contain).
 
+``hit_rate`` is 1 as soon as *one* relevant chunk is found. For questions that
+need several pieces of evidence, list each in ``relevant`` and read ``recall``,
+the share of them that was found.
+
 Retrieval metrics need no LLM, so comparing chunkers/retrievers/rerankers is
 cheap and deterministic.
 """
@@ -37,19 +41,21 @@ def load_cases(path: str | Path) -> list[Case]:
     return cases
 
 
-def _is_relevant(hit: Hit, case: Case) -> bool:
-    text = hit.chunk.text.lower()
-    return any(r == hit.chunk.id or r == hit.chunk.doc_id or r.lower() in text for r in case.relevant)
+def _matches(hit: Hit, relevant: str) -> bool:
+    return relevant in (hit.chunk.id, hit.chunk.doc_id) or relevant.lower() in hit.chunk.text.lower()
 
 
 def score_case(hits: list[Hit], case: Case, answer: str | None = None) -> dict[str, float]:
-    flags = [_is_relevant(h, case) for h in hits]
+    flags = [any(_matches(h, r) for r in case.relevant) for h in hits]
     first = next((i for i, f in enumerate(flags) if f), None)
     out = {
         "hit_rate": 1.0 if first is not None else 0.0,
         "mrr": 1.0 / (first + 1) if first is not None else 0.0,
         "precision": sum(flags) / len(flags) if flags else 0.0,
     }
+    if case.relevant:
+        found = sum(any(_matches(h, r) for h in hits) for r in case.relevant)
+        out["recall"] = found / len(case.relevant)
     if answer is not None and case.answer:
         a = answer.lower()
         out["answer_match"] = sum(x.lower() in a for x in case.answer) / len(case.answer)

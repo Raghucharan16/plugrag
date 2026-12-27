@@ -38,6 +38,84 @@ class HyDE:
         return ([query] if self.keep_original else []) + ([doc] if doc else [])
 
 
+_LIST_MARKER = re.compile(
+    r"^(?:[-*\u2022]|\(?\d+[.)]|(?:sub-?|search |rewritten )?(?:query|question)\s*\d*\s*[:.])\s+", re.I
+)
+
+
+def parse_queries(reply: str, limit: int) -> list[str]:
+    """Read one query per line from an LLM reply, tolerating the usual extras:
+    numbering, bullets, quotes, a "Here are the questions:" lead-in, repeats."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in reply.splitlines():
+        q = _LIST_MARKER.sub("", line.replace("**", "").strip()).strip("\"'` ")
+        if not q or q.endswith(":") or q.lower() in seen:
+            continue
+        seen.add(q.lower())
+        out.append(q)
+    return out[:limit]
+
+
+def _with_original(query: str, new: list[str], keep: bool) -> list[str]:
+    """Never return nothing: a failed transform falls back to the question."""
+    return [query] + [q for q in new if q != query] if keep or not new else new
+
+
+@register("query", "rewrite")
+class Rewrite:
+    """Ch. 5: make a vague question more specific before searching.
+
+    The rewrite replaces the question for retrieval only; reranking and
+    generation still see what the user asked. ``keep_original`` searches with
+    both, which protects against a rewrite that drifts off topic.
+    """
+
+    def __init__(self, llm: LLM, keep_original: bool = False):
+        self.llm = llm
+        self.keep_original = keep_original
+
+    def transform(self, query: str) -> list[str]:
+        new = parse_queries(self.llm.complete(prompts.rewrite(query)), 1)
+        return _with_original(query, new, self.keep_original)
+
+
+@register("query", "step_back")
+class StepBack:
+    """Ch. 5: also search with a broader question, to fetch the background a
+    specific question depends on. The original finds the direct evidence, so it
+    is kept by default."""
+
+    def __init__(self, llm: LLM, keep_original: bool = True):
+        self.llm = llm
+        self.keep_original = keep_original
+
+    def transform(self, query: str) -> list[str]:
+        new = parse_queries(self.llm.complete(prompts.step_back(query)), 1)
+        return _with_original(query, new, self.keep_original)
+
+
+@register("query", "decompose")
+class Decompose:
+    """Ch. 5: split a multi-part question into sub-queries, one search each.
+
+    If one part dominates the results, try ``"merge": "interleave"``, which
+    gives every sub-query a share of the final ``k``. Read ``recall``, not
+    ``hit_rate``, to see whether all parts were covered.
+    """
+
+    def __init__(self, llm: LLM, max_queries: int = 4, keep_original: bool = True):
+        if max_queries < 2:
+            raise ValueError("max_queries must be at least 2")
+        self.llm = llm
+        self.max_queries = max_queries
+        self.keep_original = keep_original
+
+    def transform(self, query: str) -> list[str]:
+        new = parse_queries(self.llm.complete(prompts.decompose(query, self.max_queries)), self.max_queries)
+        return _with_original(query, new, self.keep_original)
+
+
 # ---- rerankers ----------------------------------------------------------------
 
 
