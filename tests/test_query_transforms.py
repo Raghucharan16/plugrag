@@ -34,6 +34,7 @@ class FakeRetriever:
     ("Here are the questions:\n\n1. one?\n2) two?\n- three?", ["one?", "two?", "three?"]),
     ("Sub-query 1: one?\n**Question 2:** two?", ["one?", "two?"]),
     ('"one?"\nONE?', ["one?"]),
+    ('Search query: "one?"', ["one?"]),
     ("3.5 kWh per km?\n2024 revenue?", ["3.5 kWh per km?", "2024 revenue?"]),  # numbers are not list markers
     ("Query planning in databases", ["Query planning in databases"]),
     ("  \n", []),

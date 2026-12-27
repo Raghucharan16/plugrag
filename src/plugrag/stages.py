@@ -38,7 +38,9 @@ class HyDE:
         return ([query] if self.keep_original else []) + ([doc] if doc else [])
 
 
-_LIST_MARKER = re.compile(r"^(?:[-*\u2022]|\(?\d+[.)]|(?:sub-?)?(?:query|question)\s*\d*\s*[:.])\s+", re.I)
+_LIST_MARKER = re.compile(
+    r"^(?:[-*\u2022]|\(?\d+[.)]|(?:sub-?|search |rewritten )?(?:query|question)\s*\d*\s*[:.])\s+", re.I
+)
 
 
 def parse_queries(reply: str, limit: int) -> list[str]:
