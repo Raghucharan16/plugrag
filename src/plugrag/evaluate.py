@@ -15,6 +15,7 @@ cheap and deterministic.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -60,6 +61,24 @@ def score_case(hits: list[Hit], case: Case, answer: str | None = None) -> dict[s
         a = answer.lower()
         out["answer_match"] = sum(x.lower() in a for x in case.answer) / len(case.answer)
     return out
+
+
+def ndcg_at_k(ranked: list[str], relevance: dict[str, int], k: int = 10) -> float:
+    """Normalised discounted cumulative gain: rewards relevant ids near the top,
+    more so for higher grades. Gain is the grade itself, as in trec_eval, so
+    scores are comparable with published BEIR results."""
+
+    def dcg(grades: list[int]) -> float:
+        return sum(g / math.log2(i + 2) for i, g in enumerate(grades[:k]))
+
+    ideal = dcg(sorted(relevance.values(), reverse=True))
+    return dcg([relevance.get(d, 0) for d in ranked]) / ideal if ideal else 0.0
+
+
+def recall_at_k(ranked: list[str], relevance: dict[str, int], k: int = 100) -> float:
+    """Share of the relevant ids found in the top ``k``."""
+    wanted = {d for d, grade in relevance.items() if grade > 0}
+    return len(wanted & set(ranked[:k])) / len(wanted) if wanted else 0.0
 
 
 def evaluate(pipeline: Pipeline, cases: list[Case], generate: bool = False) -> dict[str, float]:

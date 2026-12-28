@@ -64,21 +64,28 @@ class ScoringRetriever(Protocol):
 
 @register("retriever", "dense")
 class DenseRetriever:
-    """Ch. 1: cosine similarity over embeddings (brute force, in memory)."""
+    """Ch. 1: cosine similarity over embeddings (brute force, in memory).
 
-    def __init__(self, embedder: Embedder):
+    Some models are trained with a marker in front of queries and/or passages
+    (BGE: a query instruction; E5: ``"query: "`` and ``"passage: "``) and lose
+    accuracy without it. Set ``query_prefix`` / ``doc_prefix`` for those.
+    """
+
+    def __init__(self, embedder: Embedder, query_prefix: str = "", doc_prefix: str = ""):
         self.embedder = embedder
+        self.query_prefix = query_prefix
+        self.doc_prefix = doc_prefix
         self.chunks: list[Chunk] = []
         self.matrix: np.ndarray = np.zeros((0, 0), dtype=np.float32)
 
     def index(self, chunks: list[Chunk]) -> None:
         self.chunks = list(chunks)
-        self.matrix = self.embedder.embed([c.text for c in chunks]) if chunks else np.zeros((0, 0))
+        self.matrix = self.embedder.embed([self.doc_prefix + c.text for c in chunks]) if chunks else np.zeros((0, 0))
 
     def scores(self, query: str) -> np.ndarray:
         if not self.chunks:
             return np.zeros(0)
-        return self.matrix @ self.embedder.embed([query])[0]
+        return self.matrix @ self.embedder.embed([self.query_prefix + query])[0]
 
     def search(self, queries: list[str], k: int) -> list[Hit]:
         out = []
@@ -165,10 +172,11 @@ class FusionRetriever:
         if self.method == "weighted":
             return self.alpha * self._minmax(d) + (1 - self.alpha) * self._minmax(b)
         fused = np.zeros(len(d))
-        for s, w in ((d, self.alpha), (b, 1 - self.alpha)):
+        # A BM25 score of 0 is "no match", not a low rank: such chunks get nothing from BM25.
+        for s, w, ranked in ((d, self.alpha, np.ones(len(d), dtype=bool)), (b, 1 - self.alpha, b > 0)):
             ranks = np.empty(len(s), dtype=np.int64)
             ranks[np.argsort(-s, kind="stable")] = np.arange(1, len(s) + 1)
-            fused += w * 2 / (self.rrf_k + ranks)  # *2 keeps alpha=0.5 equal to plain RRF
+            fused += ranked * w * 2 / (self.rrf_k + ranks)  # *2 keeps alpha=0.5 equal to plain RRF
         return fused
 
     def search(self, queries: list[str], k: int) -> list[Hit]:

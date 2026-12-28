@@ -69,6 +69,10 @@ print(format_table(results))   # hit_rate, recall, mrr, precision (+ answer_matc
 
 Retrieval metrics need no LLM, so comparing chunkers, retrievers and rerankers is cheap and deterministic.
 
+To score a technique on a standard public benchmark instead, see [bench/](bench/README.md): on SciFact, BM25 gets 0.665 nDCG@10, dense 0.713 and weighted fusion 0.717.
+
+Some embedding models expect a prefix on queries or passages: `{"name": "dense", "query_prefix": "query: ", "doc_prefix": "passage: "}` (E5 style).
+
 ## Plugins
 
 | Stage | Plugins | Technique |
