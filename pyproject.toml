@@ -20,6 +20,7 @@ classifiers = [
 [project.optional-dependencies]
 pdf = ["pypdf>=4"]
 st = ["sentence-transformers>=3"]
+bench = ["pyarrow>=14", "huggingface_hub>=0.23"]
 sql = ["sqlalchemy>=2"]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
 
