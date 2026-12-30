@@ -18,6 +18,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "merge": "max",  # how to combine results when there are several queries: max, rrf, interleave
     "retriever": "dense",
     "reranker": "none",
+    "context": [],  # what the generator reads around the final hits, e.g. ["window"]
     "generator": "llm",
     "verifier": "none",
     "candidates": 20,  # first-stage hits handed to the reranker
@@ -45,15 +46,17 @@ class Pipeline:
     def from_config(cls, config: dict[str, Any] | None = None, *, embedder: Embedder | None = None,
                     llm: LLM | None = None) -> Pipeline:
         cfg = {**DEFAULT_CONFIG, **copy.deepcopy(config or {})}
-        if isinstance(cfg["query"], (str, dict)):
-            cfg["query"] = [cfg["query"]]
+        for stage in ("query", "context"):  # stages that accept one plugin or a list
+            if isinstance(cfg[stage], (str, dict)):
+                cfg[stage] = [cfg[stage]]
         if cfg["merge"] not in MERGES:
             raise ValueError(f"merge must be one of {MERGES}, got {cfg['merge']!r}")
         p = cls(config=cfg, embedder=embedder or HashingEmbedder(), llm=llm or ExtractiveLLM())
         deps = {"embedder": p.embedder, "llm": p.llm}
         for stage in ("chunker", "retriever", "reranker", "generator", "verifier"):
             p.stages[stage] = build(stage, cfg[stage], deps)
-        p.stages["query"] = [build("query", q, deps) for q in cfg["query"]]
+        for stage in ("query", "context"):
+            p.stages[stage] = [build(stage, spec, deps) for spec in cfg[stage]]
         return p
 
     def add(self, source: Any) -> Pipeline:
@@ -80,6 +83,8 @@ class Pipeline:
             chunks += (chunker or self.stages["chunker"]).split(src.load())
         self.chunks = chunks
         self.stages["retriever"].index(chunks)
+        for c in self.stages["context"]:
+            c.index(chunks)
         return self
 
     def retrieve(self, question: str, trace: dict[str, Any] | None = None) -> list[Hit]:
@@ -98,6 +103,8 @@ class Pipeline:
         rest = [h for h in hits if not h.chunk.metadata.get("pinned")]
         hits = pinned + (self.stages["reranker"].rerank(question, rest, k - len(pinned)) if k > len(pinned) else [])
         trace["reranked"] = [h.chunk.id for h in hits]
+        for c in self.stages["context"]:
+            hits = c.apply(question, hits)
         return hits
 
     def ask(self, question: str) -> Answer:

@@ -114,7 +114,7 @@ def test_sql_source_schema_rows_and_read_only(tmp_path):
 
 def test_fixed_chunker_covers_text_with_overlap_and_no_mid_word_starts():
     text = " ".join(f"word{i}" for i in range(400))
-    pieces = FixedChunker(size=200, overlap=50)._pieces(text)
+    pieces = [c.text for c in FixedChunker(size=200, overlap=50).split([Document(text, "d")])]
     assert all(len(p) <= 200 for p in pieces)
     assert set(" ".join(pieces).split()) == set(text.split())
     assert all(p.split()[0] in text.split() for p in pieces)
@@ -122,10 +122,18 @@ def test_fixed_chunker_covers_text_with_overlap_and_no_mid_word_starts():
         FixedChunker(size=10, overlap=10)
 
 
+@pytest.mark.parametrize("overlap", [0, 100])
+def test_fixed_chunker_keeps_text_without_spaces(overlap):
+    text = "".join(chr(0x4E00 + i) for i in range(5000))  # e.g. Chinese, or a very long URL
+    pieces = [c.text for c in FixedChunker(800, overlap).split([Document(text, "d")])]
+    assert set("".join(pieces)) == set(text)
+    assert all(len(p) <= 800 for p in pieces)
+
+
 def test_semantic_chunker_splits_at_topic_change():
     text = ("Cats purr. Cats sleep a lot. Cats chase mice. Cats groom fur. "
             "Rockets burn fuel. Rockets reach orbit. Rockets carry satellites. Rockets launch fast.")
-    pieces = SemanticChunker(HashingEmbedder(), percentile=85)._pieces(text)
+    pieces = [c.text for c in SemanticChunker(HashingEmbedder(), percentile=85).split([Document(text, "d")])]
     assert len(pieces) == 2
     assert pieces[0].startswith("Cats") and pieces[1].startswith("Rockets")
 

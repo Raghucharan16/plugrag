@@ -12,7 +12,7 @@ import inspect
 from collections.abc import Callable
 from typing import Any
 
-STAGES = ("source", "chunker", "query", "retriever", "reranker", "generator", "verifier")
+STAGES = ("source", "chunker", "query", "retriever", "reranker", "context", "generator", "verifier")
 
 _REGISTRY: dict[str, dict[str, type]] = {stage: {} for stage in STAGES}
 

@@ -5,7 +5,7 @@ each technique (semantic chunking, HyDE, fusion retrieval, ...) is one
 implementation of one stage. Swapping a technique means swapping one plugin.
 
     sources -> chunker -> index
-    question -> query transforms -> retriever -> reranker -> generator -> verifier
+    question -> query transforms -> retriever -> reranker -> context -> generator -> verifier
 """
 
 from __future__ import annotations
@@ -94,6 +94,14 @@ class Retriever(Protocol):
 @runtime_checkable
 class Reranker(Protocol):
     def rerank(self, query: str, hits: list[Hit], k: int) -> list[Hit]: ...
+
+
+@runtime_checkable
+class ContextTransform(Protocol):
+    def index(self, chunks: list[Chunk]) -> None: ...
+
+    def apply(self, query: str, hits: list[Hit]) -> list[Hit]:
+        """Change what the generator reads, after ranking is final."""
 
 
 @runtime_checkable

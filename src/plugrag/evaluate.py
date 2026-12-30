@@ -43,7 +43,8 @@ def load_cases(path: str | Path) -> list[Case]:
 
 
 def _matches(hit: Hit, relevant: str) -> bool:
-    return relevant in (hit.chunk.id, hit.chunk.doc_id) or relevant.lower() in hit.chunk.text.lower()
+    ids = (hit.chunk.id, hit.chunk.doc_id, *hit.chunk.metadata.get("chunk_ids", ()))
+    return relevant in ids or relevant.lower() in hit.chunk.text.lower()
 
 
 def score_case(hits: list[Hit], case: Case, answer: str | None = None) -> dict[str, float]:

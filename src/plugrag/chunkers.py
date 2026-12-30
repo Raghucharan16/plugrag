@@ -12,13 +12,26 @@ from .registry import register
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])|\n{2,}")
 
 
-def split_sentences(text: str) -> list[str]:
-    return [s.strip() for s in _SENTENCE.split(text) if s and s.strip()]
+Span = tuple[int, int]
 
 
-def _chunks_from_pieces(doc: Document, pieces: list[str]) -> list[Chunk]:
-    return [Chunk(text=p, id=f"{doc.id}::{i}", doc_id=doc.id, metadata={**doc.metadata, "position": i})
-            for i, p in enumerate(pieces)]
+def _trim(text: str, start: int, end: int) -> Span:
+    """Shrink a span so it neither starts nor ends with whitespace."""
+    piece = text[start:end]
+    return start + len(piece) - len(piece.lstrip()), start + len(piece.rstrip())
+
+
+def sentence_spans(text: str) -> list[Span]:
+    cuts = [(0, 0), *(m.span() for m in _SENTENCE.finditer(text)), (len(text), len(text))]
+    spans = [_trim(text, a[1], b[0]) for a, b in zip(cuts, cuts[1:], strict=False)]
+    return [(s, e) for s, e in spans if s < e]
+
+
+def _chunks_from_spans(doc: Document, spans: list[Span]) -> list[Chunk]:
+    """``start``/``end`` locate the chunk in ``doc.text``: ``text == doc.text[start:end]``."""
+    return [Chunk(text=doc.text[s:e], id=f"{doc.id}::{i}", doc_id=doc.id,
+                  metadata={**doc.metadata, "position": i, "start": s, "end": e})
+            for i, (s, e) in enumerate(spans)]
 
 
 @register("chunker", "fixed")
@@ -31,25 +44,27 @@ class FixedChunker:
         self.size = size
         self.overlap = overlap
 
-    def _pieces(self, text: str) -> list[str]:
-        text = text.strip()
-        out, start = [], 0
+    def _spans(self, text: str) -> list[Span]:
+        out = []
+        start, stop = _trim(text, 0, len(text))
+        text = text[:stop]
         while start < len(text):
             end = min(start + self.size, len(text))
             if end < len(text):
-                cut = text.rfind(" ", start + self.size // 2, end)
+                cut = max(text.rfind(ws, start + self.size // 2, end) for ws in " \n")
                 end = cut if cut > start else end
-            out.append(text[start:end].strip())
+            out.append(_trim(text, start, end))
             if end >= len(text):
                 break
             nxt = max(end - self.overlap, start + 1)
-            while 0 < nxt < len(text) and not text[nxt - 1].isspace():  # don't start mid-word
+            # Don't start mid-word, but never skip past `end`: that text is in no chunk yet.
+            while nxt < end and not text[nxt - 1].isspace():
                 nxt += 1
             start = nxt
-        return [p for p in out if p]
+        return [(s, e) for s, e in out if s < e]
 
     def split(self, docs: list[Document]) -> list[Chunk]:
-        return [c for d in docs for c in _chunks_from_pieces(d, self._pieces(d.text))]
+        return [c for d in docs for c in _chunks_from_spans(d, self._spans(d.text))]
 
 
 @register("chunker", "record")
@@ -75,24 +90,23 @@ class SemanticChunker:
         self.percentile = percentile
         self.max_chars = max_chars
 
-    def _pieces(self, text: str) -> list[str]:
-        sents = split_sentences(text)
+    def _spans(self, text: str) -> list[Span]:
+        sents = sentence_spans(text)
         if len(sents) <= 2:
-            return [" ".join(sents)] if sents else []
-        vecs = self.embedder.embed(sents)
+            return [(sents[0][0], sents[-1][1])] if sents else []
+        vecs = self.embedder.embed([text[s:e] for s, e in sents])
         dist = 1.0 - np.sum(vecs[:-1] * vecs[1:], axis=1)
         threshold = np.percentile(dist, self.percentile)
-        pieces, current = [], [sents[0]]
-        for sent, d in zip(sents[1:], dist, strict=True):
-            if d > threshold or sum(map(len, current)) + len(sent) > self.max_chars:
-                pieces.append(" ".join(current))
-                current = []
-            current.append(sent)
-        pieces.append(" ".join(current))
-        return pieces
+        out = [sents[0]]
+        for (s, e), d in zip(sents[1:], dist, strict=True):
+            if d > threshold or e - out[-1][0] > self.max_chars:
+                out.append((s, e))
+            else:
+                out[-1] = (out[-1][0], e)
+        return out
 
     def split(self, docs: list[Document]) -> list[Chunk]:
-        return [c for d in docs for c in _chunks_from_pieces(d, self._pieces(d.text))]
+        return [c for d in docs for c in _chunks_from_spans(d, self._spans(d.text))]
 
 
 @register("chunker", "contextual_headers")

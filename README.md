@@ -10,7 +10,7 @@ Most RAG tools give you one fixed pipeline. Papers and tutorials give you dozens
 
 ```
 sources ─► chunker ─► index
-question ─► query transforms ─► retriever ─► reranker ─► verifier (filter) ─► generator ─► verifier (check)
+question ─► query transforms ─► retriever ─► reranker ─► context ─► verifier (filter) ─► generator ─► verifier (check)
 ```
 
 It runs fully offline out of the box (a hashing embedder plus an extractive stand-in "LLM", no keys, no downloads), so everything is testable. Swap in real models for real quality.
@@ -86,6 +86,23 @@ rag = Pipeline.from_config(
 
 Use `"url": "fleet.db"` for a SQLite database and `"tables": [...]` to limit what it may read. The generated SQL is treated as untrusted: SQLite itself refuses writes, `ATTACH`, `PRAGMA` and other tables, and results are capped in rows and time. The schema and two example rows per table are sent to the LLM.
 
+## Search small, read wide
+
+Small chunks match precisely but often cut a thought in half. `"context": "window"` (or `{"name": "window", "size": 2}`) searches with small chunks, then hands the LLM each hit together with its neighbours, merging windows that overlap.
+
+[examples/context_window_demo.py](examples/context_window_demo.py), all-MiniLM-L6-v2, 12 questions:
+
+| config | answers found | characters sent to the LLM |
+|---|---|---|
+| small chunks, k=2 | 9 of 12 | 233 |
+| **small chunks + window, k=2** | **12 of 12** | **419** |
+| small chunks, k=5 | 11 of 12 | 567 |
+| large chunks, k=2 | 9 of 12 | 559 |
+| small chunks + window, k=1 | 9 of 12 | 298 |
+| small chunks, k=3 | 10 of 12 | 349 |
+
+With k=1 the window has no edge over simply fetching more small chunks. The text was written for this demo, with answers placed near rather than in the matching sentence, so measure it on your own documents.
+
 ## Plugins
 
 | Stage | Plugins | Technique |
@@ -94,6 +111,7 @@ Use `"url": "fleet.db"` for a SQLite database and `"tables": [...]` to limit wha
 | chunker | `fixed`, `semantic`, `contextual_headers` (wraps another), `record` | Semantic chunking, contextual chunk headers |
 | query | `identity`, `rewrite`, `step_back`, `decompose`, `hyde` | Query transformations, Hypothetical Document Embedding |
 | retriever | `dense`, `bm25`, `fusion` (`weighted` or `rrf`), `text_to_sql` (wraps another) | Fusion retrieval, text-to-SQL |
+| context | `window` | Context enrichment window |
 | reranker | `none`, `llm`, `cross_encoder` | Reranking |
 | generator | `llm` | Answer with citations |
 | verifier | `none`, `reliable` | Reliable RAG: grade hits, check grounding |
@@ -119,7 +137,8 @@ Following the technique catalogue in [RAG_Techniques](https://github.com/NirDiam
 
 - [x] Query transformations: rewrite, step-back, sub-query decomposition
 - [ ] Proposition chunking, document augmentation (questions per chunk)
-- [ ] Context enrichment window, relevant segment extraction, contextual compression
+- [x] Context enrichment window
+- [ ] Relevant segment extraction, contextual compression
 - [ ] Hierarchical indices, RAPTOR
 - [x] Text-to-SQL for aggregate questions over SQLite and CSV
 - [ ] Text-to-SQL for other databases
