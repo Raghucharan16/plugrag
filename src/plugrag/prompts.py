@@ -51,6 +51,16 @@ def decompose(question: str, max_queries: int) -> str:
     )
 
 
+def text_to_sql(question: str, schema: str, error: tuple[str, str] | None = None) -> str:
+    retry = f"Your previous query failed.\nQuery: {error[0]}\nError: {error[1]}\n\n" if error else ""
+    return (
+        "Write one SQLite SELECT query that answers the question using only these tables. "
+        "Output only the SQL. If the tables cannot answer the question, output only NONE.\n\n"
+        f"{schema}\n\n{retry}"
+        f"Question: {_one_line(question)}\n"
+    )
+
+
 def _one_line(text: str) -> str:
     return " ".join(text.split())
 
