@@ -1,6 +1,6 @@
 """plugrag: plug-and-play RAG where every technique is a swappable, measurable plugin."""
 
-from . import chunkers, retrievers, sources, stages, text2sql  # noqa: F401  (register plugins)
+from . import chunkers, context, retrievers, sources, stages, text2sql  # noqa: F401  (register plugins)
 from .core import Answer, Chunk, Document, Hit
 from .evaluate import Case, compare, evaluate, format_table, load_cases
 from .models import ExtractiveLLM, HashingEmbedder, OpenAICompatibleLLM, SentenceTransformerEmbedder
