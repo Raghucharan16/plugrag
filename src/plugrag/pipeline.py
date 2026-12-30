@@ -92,7 +92,11 @@ class Pipeline:
         trace["queries"] = queries
         hits = search_merged(self.stages["retriever"], queries, self.config["candidates"], self.config["merge"])
         trace["retrieved"] = [h.chunk.id for h in hits]
-        hits = self.stages["reranker"].rerank(question, hits, self.config["k"])
+        # Pinned hits (computed results, not passages) are not for a passage reranker to judge.
+        k = self.config["k"]
+        pinned = [h for h in hits if h.chunk.metadata.get("pinned")][:k]
+        rest = [h for h in hits if not h.chunk.metadata.get("pinned")]
+        hits = pinned + (self.stages["reranker"].rerank(question, rest, k - len(pinned)) if k > len(pinned) else [])
         trace["reranked"] = [h.chunk.id for h in hits]
         return hits
 

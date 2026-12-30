@@ -73,6 +73,19 @@ To score a technique on a standard public benchmark instead, see [bench/](bench/
 
 Some embedding models expect a prefix on queries or passages: `{"name": "dense", "query_prefix": "query: ", "doc_prefix": "passage: "}` (E5 style).
 
+## Questions that need the whole table
+
+"What is the average fare?" cannot be answered from a few retrieved rows. `text_to_sql` has the LLM write a query, runs it, and adds the result to what the inner retriever finds:
+
+```python
+rag = Pipeline.from_config(
+    {"retriever": {"name": "text_to_sql", "csv": ["routes.csv"], "inner": {"stage": "retriever", "name": "fusion"}}},
+    llm=OpenAICompatibleLLM("llama3.1", base_url="http://localhost:11434/v1"),
+)
+```
+
+Use `"url": "fleet.db"` for a SQLite database and `"tables": [...]` to limit what it may read. The generated SQL is treated as untrusted: SQLite itself refuses writes, `ATTACH`, `PRAGMA` and other tables, and results are capped in rows and time. The schema and two example rows per table are sent to the LLM.
+
 ## Plugins
 
 | Stage | Plugins | Technique |
@@ -80,7 +93,7 @@ Some embedding models expect a prefix on queries or passages: `{"name": "dense",
 | source | `files` (txt/md/pdf), `csv`, `sql` (SQLite or any SQLAlchemy URL; schema docs plus optional rows, read-only) | Structured data as records |
 | chunker | `fixed`, `semantic`, `contextual_headers` (wraps another), `record` | Semantic chunking, contextual chunk headers |
 | query | `identity`, `rewrite`, `step_back`, `decompose`, `hyde` | Query transformations, Hypothetical Document Embedding |
-| retriever | `dense`, `bm25`, `fusion` (`weighted` or `rrf`) | Fusion retrieval |
+| retriever | `dense`, `bm25`, `fusion` (`weighted` or `rrf`), `text_to_sql` (wraps another) | Fusion retrieval, text-to-SQL |
 | reranker | `none`, `llm`, `cross_encoder` | Reranking |
 | generator | `llm` | Answer with citations |
 | verifier | `none`, `reliable` | Reliable RAG: grade hits, check grounding |
@@ -108,7 +121,8 @@ Following the technique catalogue in [RAG_Techniques](https://github.com/NirDiam
 - [ ] Proposition chunking, document augmentation (questions per chunk)
 - [ ] Context enrichment window, relevant segment extraction, contextual compression
 - [ ] Hierarchical indices, RAPTOR
-- [ ] Text-to-SQL for aggregate questions over the `sql` source
+- [x] Text-to-SQL for aggregate questions over SQLite and CSV
+- [ ] Text-to-SQL for other databases
 - [ ] Corrective RAG, Self-RAG, adaptive retrieval
 - [ ] Graph RAG
 - [ ] Persistent vector stores (Chroma, Qdrant, pgvector) behind the retriever interface
